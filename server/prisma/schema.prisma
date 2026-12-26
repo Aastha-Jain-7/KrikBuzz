@@ -1,0 +1,146 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  FAN
+  ADMIN
+}
+
+enum MatchStatus {
+  UPCOMING
+  LIVE
+  COMPLETED
+}
+
+enum ExtrasType {
+  NONE
+  WIDE
+  NO_BALL
+  BYE
+  LEG_BYE
+  PENALTY
+}
+
+enum WicketType {
+  BOWLED
+  CAUGHT
+  LBW
+  RUN_OUT
+  STUMPED
+  HIT_WICKET
+  RETIRED_OUT
+  OBSTRUCTING_FIELD
+  TIMED_OUT
+}
+
+enum PredictionBucket {
+  RUNS_0_5     @map("0-5")
+  RUNS_6_10    @map("6-10")
+  RUNS_11_PLUS @map("11+")
+}
+
+enum ModerationStatus {
+  VISIBLE
+  FLAGGED
+  HIDDEN
+}
+
+model User {
+  id           String        @id @default(uuid())
+  name         String
+  email        String        @unique
+  password     String
+  role         Role          @default(FAN)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  predictions  Prediction[]
+  chatMessages ChatMessage[]
+
+  @@map("users")
+}
+
+model Match {
+  id             String        @id @default(uuid())
+  name           String
+  teamA          String        @map("team_a")
+  teamB          String        @map("team_b")
+  status         MatchStatus   @default(UPCOMING)
+  currentInnings Int           @default(1) @map("current_innings")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  balls          Ball[]
+  predictions    Prediction[]
+  chatMessages   ChatMessage[]
+
+  @@index([status])
+  @@map("matches")
+}
+
+model Ball {
+  id         String      @id @default(uuid())
+  matchId    String      @map("match_id")
+  seq        Int
+  innings    Int
+  over       Int
+  ball       Int
+  batsman    String
+  bowler     String
+  runsBat    Int         @default(0) @map("runs_bat")
+  extras     Int         @default(0)
+  extrasType ExtrasType  @default(NONE) @map("extras_type")
+  totalRuns  Int         @map("total_runs")
+  isWicket   Boolean     @default(false) @map("is_wicket")
+  wicketType WicketType? @map("wicket_type")
+  playerOut  String?     @map("player_out")
+  isLegal    Boolean     @default(true) @map("is_legal")
+  createdAt  DateTime    @default(now()) @map("created_at")
+  match      Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, seq])
+  @@index([matchId, innings, over])
+  @@index([matchId, innings, isLegal])
+  @@map("balls")
+}
+
+model Prediction {
+  id            String           @id @default(uuid())
+  matchId       String           @map("match_id")
+  userId        String           @map("user_id")
+  innings       Int
+  over          Int
+  bucket        PredictionBucket
+  actualRuns    Int?             @map("actual_runs")
+  pointsAwarded Int?             @map("points_awarded")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  match         Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId, innings, over])
+  @@index([matchId, innings, over])
+  @@index([userId, createdAt])
+  @@map("predictions")
+}
+
+model ChatMessage {
+  id               String           @id @default(uuid())
+  matchId          String           @map("match_id")
+  userId           String           @map("user_id")
+  text             String
+  moderationStatus ModerationStatus @default(VISIBLE) @map("moderation_status")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  match            Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, moderationStatus, createdAt])
+  @@index([userId])
+  @@map("chat_messages")
+}
