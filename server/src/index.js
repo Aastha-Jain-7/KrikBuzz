@@ -1,11 +1,26 @@
+import http from 'node:http';
 import app from './app.js';
 import { env } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './config/prisma.js';
-import { ensureDemoAndStartSimulator, stopAllSimulators } from './simulator/ballSimulator.js';
+import { setChatEventEmitter } from './controllers/chat.controller.js';
+import { setPredictionEventEmitter } from './controllers/prediction.controller.js';
+import { processBallCommentary } from './services/matchAssistant.service.js';
+import { processPostCommitBallForPredictions } from './services/prediction.service.js';
+import {
+  ensureDemoAndStartSimulator,
+  setBallPublisher,
+  stopAllSimulators,
+} from './simulator/ballSimulator.js';
+import { attachRawWebSocketServer } from './sockets/rawWsServer.js';
+import { attachSocketServer } from './sockets/socketServer.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10000;
+const lockedOversCache = new Set();
+const commentedBallKeys = new Set();
 
 let server = null;
+let socketServer = null;
+let rawWsServer = null;
 let isShuttingDown = false;
 
 const sanitizeStartupError = (err) => {
@@ -28,8 +43,23 @@ const shutdown = async (signal, exitCode = 0) => {
   forceExitTimer.unref();
 
   try {
+    setBallPublisher(null);
+    setPredictionEventEmitter(null);
+    setChatEventEmitter(null);
     await stopAllSimulators();
     console.log('[SIMULATOR] All active simulators stopped.');
+
+    if (rawWsServer) {
+      await rawWsServer.close();
+      rawWsServer = null;
+      console.log('[WS] Raw WebSocket /ws server closed.');
+    }
+
+    if (socketServer) {
+      await socketServer.close();
+      socketServer = null;
+      console.log('[SOCKET] Socket.IO server closed.');
+    }
 
     if (server) {
       await new Promise((resolve, reject) => {
@@ -64,8 +94,44 @@ const startServer = async () => {
     process.exit(1);
   }
 
-  server = app.listen(env.port, () => {
+  server = http.createServer(app);
+  socketServer = attachSocketServer(server, { allowedOrigins: env.clientUrls });
+  rawWsServer = attachRawWebSocketServer(server, {
+    streamManager: socketServer.streamManager,
+    path: '/ws',
+  });
+  setPredictionEventEmitter(socketServer.emitPredictionSubmitted);
+  setChatEventEmitter(socketServer.emitChatMessage);
+  setBallPublisher((event) => {
+    // 1. Immediately schedule ordered ball broadcast (never blocks simulator)
+    socketServer.publishBall(event);
+    // 2. Asynchronously handle over-lock, prediction finalization, and leaderboard updates
+    queueMicrotask(() => {
+      processPostCommitBallForPredictions(event, {
+        maxOvers: env.matchMaxOvers,
+        lockedOversCache,
+        onPredictionsLocked: socketServer.emitPredictionsLocked,
+        onPredictionsFinalized: socketServer.emitPredictionsFinalized,
+        onLeaderboardUpdated: socketServer.emitLeaderboardUpdated,
+      }).catch((err) => {
+        console.error('[PREDICTIONS] Post-commit processing error:', err?.message || err);
+      });
+    });
+    // 3. Asynchronously generate one short AI commentary line if Gemini is configured
+    if (env.geminiApiKey) {
+      queueMicrotask(() => {
+        processBallCommentary(event, {
+          commentedKeys: commentedBallKeys,
+          onCommentary: socketServer.emitBallCommentary,
+        }).catch(() => {});
+      });
+    }
+  });
+
+  server.listen(env.port, () => {
     console.log(`[SERVER] KrikBuzz Live API running in ${env.nodeEnv} mode on http://localhost:${env.port}`);
+    console.log('[SOCKET] Socket.IO attached to HTTP server.');
+    console.log('[WS] Raw WebSocket endpoint ready at /ws?matchId=<id>&since=<seq>');
   });
 
   server.on('error', (err) => {

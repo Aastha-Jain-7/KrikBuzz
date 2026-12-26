@@ -85,4 +85,10 @@ export const env = Object.freeze({
     min: 1,
     max: 50,
   }),
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || '',
+  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.0-flash',
+  aiTimeoutMs: parsePositiveInt('AI_TIMEOUT_MS', process.env.AI_TIMEOUT_MS, 8000, {
+    min: 1000,
+    max: 30000,
+  }),
 });

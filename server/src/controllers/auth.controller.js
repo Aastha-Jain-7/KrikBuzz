@@ -12,3 +12,5 @@ export const login = async (req, res) => {
   const result = await loginUser(payload);
   return res.status(200).json(result);
 };
+
+export const me = (req, res) => res.status(200).json({ user: req.user });

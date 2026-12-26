@@ -5,6 +5,9 @@
   "description": "Backend API server for Krikbuzz Live",
   "type": "module",
   "main": "src/index.js",
+  "engines": {
+    "node": ">=22.14.0"
+  },
   "scripts": {
     "dev": "node --experimental-strip-types --watch src/index.js",
     "start": "node --experimental-strip-types src/index.js",
@@ -22,9 +25,12 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "jsonwebtoken": "^9.0.3",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.4",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "prisma": "^7.10.1"
+    "prisma": "^7.10.1",
+    "socket.io-client": "^4.8.4"
   }
 }
