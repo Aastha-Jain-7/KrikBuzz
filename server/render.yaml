@@ -1,7 +1,14 @@
+databases:
+  - name: krikbuzz-db
+    databaseName: krikbuzz
+    user: krikbuzz
+    plan: free
+
 services:
   - type: web
     name: krikbuzz-api
     runtime: node
+    plan: free
     rootDir: server
     buildCommand: npm install --include=dev && npx prisma generate
     startCommand: npx prisma migrate deploy && npm start
@@ -12,9 +19,11 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: krikbuzz-db
+          property: connectionString
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
       - key: CLIENT_URL
         sync: false
       - key: GEMINI_API_KEY
