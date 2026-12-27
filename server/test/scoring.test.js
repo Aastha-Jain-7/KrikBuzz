@@ -89,9 +89,99 @@ describe('Cricket Scoring Engine', () => {
   it('rejects invalid ball payloads', () => {
     assert.throws(() => normalizeBallInput({ batsman: '', bowler: 'B' }));
     assert.throws(() => normalizeBallInput({ batsman: 'A', bowler: 'B', runsBat: 7 }));
+    assert.throws(() => normalizeBallInput({ batsman: 'A', bowler: 'B', runsBat: 1, extras: 1, extrasType: ExtrasType.WIDE }));
     assert.throws(() => normalizeBallInput({ batsman: 'A', bowler: 'B', extras: 1, extrasType: ExtrasType.NONE }));
     assert.throws(() => normalizeBallInput({ batsman: 'A', bowler: 'B', extras: 0, extrasType: ExtrasType.WIDE }));
     assert.throws(() => normalizeBallInput({ batsman: 'A', bowler: 'B', isWicket: true }));
+  });
+
+  it('locks nextOpenOver on first illegal delivery and formats completed match results', () => {
+    // Only a wide bowled in over 1 => legalBalls is 0, yet over 1 has started so nextOpenOver must be 2
+    const wideOnly = [
+      { seq: 1, innings: 1, over: 1, totalRuns: 1, extras: 1, isWicket: false, isLegal: false },
+    ];
+    const liveSb = calculateMatchScoreboard(
+      {
+        id: 'wide-lock',
+        name: 'A vs B',
+        teamA: 'India',
+        teamB: 'Australia',
+        status: MatchStatus.LIVE,
+        currentInnings: 1,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      wideOnly,
+      { maxOvers: 20 }
+    );
+    assert.equal(liveSb.legalBalls, 0);
+    assert.equal(liveSb.nextOpenOver, 2);
+    assert.equal(liveSb.result, null);
+
+    // Completed match (Team A wins by 16 runs) => nextOpenOver is null
+    const completedBalls = [
+      { seq: 1, innings: 1, over: 20, totalRuns: 171, extras: 0, isWicket: false, isLegal: true },
+      { seq: 2, innings: 2, over: 20, totalRuns: 155, extras: 0, isWicket: false, isLegal: true },
+    ];
+    const doneA = calculateMatchScoreboard(
+      {
+        id: 'done-a',
+        name: 'India vs Australia',
+        teamA: 'India',
+        teamB: 'Australia',
+        status: MatchStatus.COMPLETED,
+        currentInnings: 2,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      completedBalls,
+      { maxOvers: 20 }
+    );
+    assert.equal(doneA.nextOpenOver, null);
+    assert.equal(doneA.result, 'India won by 16 runs');
+
+    // Completed match (Team B wins by 6 wickets)
+    const doneB = calculateMatchScoreboard(
+      {
+        id: 'done-b',
+        name: 'India vs Australia',
+        teamA: 'India',
+        teamB: 'Australia',
+        status: MatchStatus.COMPLETED,
+        currentInnings: 2,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      [
+        { seq: 1, innings: 1, over: 1, totalRuns: 10, extras: 0, isWicket: false, isLegal: true },
+        { seq: 2, innings: 2, over: 1, totalRuns: 12, extras: 0, isWicket: true, isLegal: true },
+        { seq: 3, innings: 2, over: 1, totalRuns: 0, extras: 0, isWicket: true, isLegal: true },
+        { seq: 4, innings: 2, over: 1, totalRuns: 0, extras: 0, isWicket: true, isLegal: true },
+        { seq: 5, innings: 2, over: 1, totalRuns: 0, extras: 0, isWicket: true, isLegal: true },
+      ],
+      { maxOvers: 20 }
+    );
+    assert.equal(doneB.result, 'Australia won by 6 wickets');
+
+    // Tied match
+    const tied = calculateMatchScoreboard(
+      {
+        id: 'done-tie',
+        name: 'India vs Australia',
+        teamA: 'India',
+        teamB: 'Australia',
+        status: MatchStatus.COMPLETED,
+        currentInnings: 2,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      [
+        { seq: 1, innings: 1, over: 1, totalRuns: 10, extras: 0, isWicket: false, isLegal: true },
+        { seq: 2, innings: 2, over: 1, totalRuns: 10, extras: 0, isWicket: false, isLegal: true },
+      ],
+      { maxOvers: 20 }
+    );
+    assert.equal(tied.result, 'Match tied');
   });
 
   it('aggregates unordered balls consistently by sequence and computes scoreboard accurately', () => {

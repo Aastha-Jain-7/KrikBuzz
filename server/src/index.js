@@ -15,8 +15,23 @@ import { attachRawWebSocketServer } from './sockets/rawWsServer.js';
 import { attachSocketServer } from './sockets/socketServer.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10000;
-const lockedOversCache = new Set();
-const commentedBallKeys = new Set();
+const MAX_CACHE_ENTRIES = 2000;
+
+const createBoundedSet = (maxSize = MAX_CACHE_ENTRIES) => {
+  const set = new Set();
+  const originalAdd = set.add.bind(set);
+  set.add = (value) => {
+    if (!set.has(value) && set.size >= maxSize) {
+      const oldest = set.values().next().value;
+      set.delete(oldest);
+    }
+    return originalAdd(value);
+  };
+  return set;
+};
+
+const lockedOversCache = createBoundedSet();
+const commentedBallKeys = createBoundedSet();
 
 let server = null;
 let socketServer = null;

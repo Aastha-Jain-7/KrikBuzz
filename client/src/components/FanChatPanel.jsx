@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { matchApi } from '../lib/api.js';
 
 const formatTime = (iso) => {
@@ -9,10 +9,18 @@ const formatTime = (iso) => {
   }
 };
 
-export function FanChatPanel({ matchId, user, messages, loading, onOpenAuth }) {
+export function FanChatPanel({ matchId, user, messages, loading, onMessageSent, onOpenAuth }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const logRef = useRef(null);
+
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length]);
 
   const handleSend = async (e) => {
     e.preventDefault();
@@ -22,8 +30,11 @@ export function FanChatPanel({ matchId, user, messages, loading, onOpenAuth }) {
     setSending(true);
     setError('');
     try {
-      await matchApi.sendChat(matchId, trimmed);
+      const res = await matchApi.sendChat(matchId, trimmed);
       setText('');
+      if (res?.message) {
+        onMessageSent?.(res.message);
+      }
     } catch (err) {
       setError(err.message || 'Could not send message');
     } finally {
@@ -38,7 +49,7 @@ export function FanChatPanel({ matchId, user, messages, loading, onOpenAuth }) {
         <span className="card-meta">AI moderated</span>
       </div>
 
-      <div className="chat-log" role="log" aria-live="polite">
+      <div ref={logRef} className="chat-log" role="log" aria-live="polite">
         {loading ? (
           <div className="skeleton skeleton-row" />
         ) : messages.length === 0 ? (

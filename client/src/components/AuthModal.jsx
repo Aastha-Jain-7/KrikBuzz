@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export function AuthModal({ mode, onSwitchMode, onClose }) {
@@ -10,6 +10,14 @@ export function AuthModal({ mode, onSwitchMode, onClose }) {
   const [error, setError] = useState('');
 
   const isSignup = mode === 'signup';
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -30,7 +38,15 @@ export function AuthModal({ mode, onSwitchMode, onClose }) {
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="modal-card">
         <div className="card-header">
           <h2 id="auth-modal-title">{isSignup ? 'Create Fan Account' : 'Welcome Back'}</h2>

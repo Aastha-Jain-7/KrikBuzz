@@ -56,10 +56,20 @@ export default function App() {
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
   const [loadingChat, setLoadingChat] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [slowStart, setSlowStart] = useState(false);
   const [authModalMode, setAuthModalMode] = useState(null);
 
   const lastSeqRef = useRef(0);
   const socketRef = useRef(null);
+
+  // Inform first-time visitors if backend is waking from free-tier sleep
+  useEffect(() => {
+    if (scoreboard || loadError) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setSlowStart(true), 4500);
+    return () => clearTimeout(timer);
+  }, [scoreboard, loadError]);
 
   // Load match list on mount (with offline fallback to cached scoreboard)
   useEffect(() => {
@@ -70,6 +80,8 @@ export default function App() {
         if (!active) return;
         const list = res.matches || [];
         setMatches(list);
+        setLoadError('');
+        setSlowStart(false);
         if (list.length > 0) {
           const demo = list.find((m) => m.id === 'demo') || list[0];
           setActiveMatchId(demo.id);
@@ -80,6 +92,7 @@ export default function App() {
       })
       .catch((err) => {
         if (!active) return;
+        setSlowStart(false);
         const cached = readCachedScoreboard();
         if (cached) {
           setMatches([cached]);
@@ -130,20 +143,35 @@ export default function App() {
   const handleSelectMatch = useCallback((nextId) => {
     if (nextId === activeMatchId) return;
     lastSeqRef.current = 0;
+    const nextMatch = matches.find((m) => m.id === nextId) || null;
     setActiveMatchId(nextId);
+    setScoreboard(nextMatch);
     setBalls([]);
     setCommentaryBySeq({});
+    setLeaderboard([]);
+    setChatMessages([]);
     setMyPredictions([]);
     setLockedNotice('');
+    setLoadError('');
     setLoadingBalls(true);
     setLoadingLeaderboard(true);
     setLoadingChat(true);
-  }, [activeMatchId]);
+  }, [activeMatchId, matches]);
 
   const handleLogout = useCallback(() => {
     logout();
     setMyPredictions([]);
   }, [logout]);
+
+  const handleChatMessageSent = useCallback((msg) => {
+    if (!msg?.id || msg.matchId !== activeMatchId) return;
+    setChatMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+  }, [activeMatchId]);
+
+  const handlePredictionSubmitted = useCallback((pred) => {
+    if (!pred?.id) return;
+    setMyPredictions((prev) => (prev.some((p) => p.id === pred.id) ? prev : [...prev, pred]));
+  }, []);
 
   // Connect Socket.IO and fetch initial leaderboard + chat for activeMatchId
   useEffect(() => {
@@ -174,6 +202,8 @@ export default function App() {
     socket.on('connect', () => {
       setConnectionState('live');
       setIsOfflineCache(false);
+      setLoadError('');
+      setSlowStart(false);
       joinRoom();
     });
 
@@ -183,6 +213,13 @@ export default function App() {
 
     socket.on('connect_error', () => {
       setConnectionState('offline');
+    });
+
+    socket.on('match:error', (payload) => {
+      if (payload?.message) {
+        setLoadError(payload.message);
+      }
+      setLoadingBalls(false);
     });
 
     socket.on('match:sync', (payload) => {
@@ -263,16 +300,28 @@ export default function App() {
           </div>
         )}
 
-        <Scoreboard match={scoreboard} isOfflineCache={isOfflineCache} />
+        {slowStart && !scoreboard && !loadError && (
+          <div className="card cold-start-note" role="status">
+            Waking up the live backend server… this can take up to 35 seconds on a free-tier cold start.
+          </div>
+        )}
+
+        <Scoreboard
+          key={activeMatchId || 'loading'}
+          match={scoreboard}
+          isOfflineCache={isOfflineCache}
+        />
 
         <div className="main-grid">
           <div className="col-primary">
             <BallFeed
+              key={`balls-${activeMatchId || 'loading'}`}
               balls={balls}
               commentaryBySeq={commentaryBySeq}
               loading={loadingBalls}
             />
             <AskMatchPanel
+              key={`ask-${activeMatchId || 'loading'}`}
               matchId={activeMatchId}
               user={user}
               onOpenAuth={(mode) => setAuthModalMode(mode)}
@@ -281,11 +330,13 @@ export default function App() {
 
           <div className="col-secondary">
             <PredictionsPanel
+              key={`pred-${activeMatchId || 'loading'}-${scoreboard?.currentInnings ?? 1}-${scoreboard?.nextOpenOver ?? 'closed'}`}
               match={scoreboard}
+              balls={balls}
               user={user}
               myPredictions={myPredictions}
               lockedNotice={lockedNotice}
-              onSubmitted={(pred) => setMyPredictions((prev) => [...prev, pred])}
+              onSubmitted={handlePredictionSubmitted}
               onOpenAuth={(mode) => setAuthModalMode(mode)}
             />
             <LeaderboardPanel
@@ -294,10 +345,12 @@ export default function App() {
               loading={loadingLeaderboard}
             />
             <FanChatPanel
+              key={`chat-${activeMatchId || 'loading'}`}
               matchId={activeMatchId}
               user={user}
               messages={chatMessages}
               loading={loadingChat}
+              onMessageSent={handleChatMessageSent}
               onOpenAuth={(mode) => setAuthModalMode(mode)}
             />
           </div>

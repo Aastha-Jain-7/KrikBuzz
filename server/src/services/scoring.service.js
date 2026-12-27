@@ -89,6 +89,9 @@ export const normalizeBallInput = (input) => {
   if (!VALID_EXTRAS_TYPES.has(extrasType)) {
     throw new AppError(`Invalid extrasType: ${extrasType}`, 400, 'INVALID_BALL');
   }
+  if (extrasType === ExtrasType.WIDE && runsBat !== 0) {
+    throw new AppError('runsBat must be 0 on a WIDE delivery; count extra runs in extras', 400, 'INVALID_BALL');
+  }
   if (extrasType === ExtrasType.NONE && extras !== 0) {
     throw new AppError('extras must be 0 when extrasType is NONE', 400, 'INVALID_BALL');
   }
@@ -124,6 +127,7 @@ export const calculateInningsSummary = (balls, { maxOvers = DEFAULT_MAX_OVERS } 
   let legalBalls = 0;
   let extras = 0;
   let lastSeq = 0;
+  let lastBallOver = 0;
 
   for (const ball of ordered) {
     runs += ball.totalRuns;
@@ -136,6 +140,9 @@ export const calculateInningsSummary = (balls, { maxOvers = DEFAULT_MAX_OVERS } 
     }
     if (ball.seq > lastSeq) {
       lastSeq = ball.seq;
+    }
+    if (Number.isInteger(ball.over) && ball.over > lastBallOver) {
+      lastBallOver = ball.over;
     }
   }
 
@@ -152,8 +159,27 @@ export const calculateInningsSummary = (balls, { maxOvers = DEFAULT_MAX_OVERS } 
     overs,
     runRate,
     lastSeq,
+    lastBallOver,
     isComplete,
   };
+};
+
+/**
+ * Formats the final match result once status is COMPLETED.
+ */
+const formatMatchResult = (match, innings1, innings2) => {
+  if (match.status !== 'COMPLETED') {
+    return null;
+  }
+  if (innings2.runs > innings1.runs) {
+    const wicketsRemaining = Math.max(0, MAX_WICKETS - innings2.wickets);
+    return `${match.teamB} won by ${wicketsRemaining} wicket${wicketsRemaining === 1 ? '' : 's'}`;
+  }
+  if (innings1.runs > innings2.runs) {
+    const margin = innings1.runs - innings2.runs;
+    return `${match.teamA} won by ${margin} run${margin === 1 ? '' : 's'}`;
+  }
+  return 'Match tied';
 };
 
 /**
@@ -181,6 +207,13 @@ export const calculateMatchScoreboard = (match, balls, { maxOvers = DEFAULT_MAX_
   const active = match.currentInnings === 2 ? innings2 : innings1;
   const target = match.currentInnings === 2 || innings2Balls.length > 0 ? innings1.runs + 1 : null;
 
+  // Next unstarted over in the active innings (even an illegal ball like a wide locks its over)
+  const completedOvers = Math.floor(active.legalBalls / BALLS_PER_OVER);
+  const highestStartedOver = Math.max(completedOvers, active.lastBallOver);
+  const candidateNextOver = highestStartedOver + 1;
+  const nextOpenOver =
+    match.status === 'COMPLETED' || candidateNextOver > maxOvers ? null : candidateNextOver;
+
   return {
     id: match.id,
     name: match.name,
@@ -195,6 +228,9 @@ export const calculateMatchScoreboard = (match, balls, { maxOvers = DEFAULT_MAX_
     legalBalls: active.legalBalls,
     extras: active.extras,
     target,
+    maxOvers,
+    nextOpenOver,
+    result: formatMatchResult(match, innings1, innings2),
     lastSeq,
     innings1,
     innings2,

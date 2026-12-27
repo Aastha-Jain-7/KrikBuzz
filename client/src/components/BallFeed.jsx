@@ -1,3 +1,7 @@
+import { useState } from 'react';
+
+const PAGE_SIZE = 30;
+
 const getBallBadge = (ball) => {
   if (ball.isWicket) return { label: 'W', className: 'ball-w' };
   if (ball.extrasType === 'WIDE') return { label: 'WD', className: 'ball-ext' };
@@ -23,7 +27,10 @@ const describeBall = (ball) => {
 };
 
 export function BallFeed({ balls, commentaryBySeq, loading }) {
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const reversed = [...balls].sort((a, b) => b.seq - a.seq);
+  const visible = reversed.slice(0, visibleCount);
+  const remaining = reversed.length - visible.length;
 
   return (
     <section className="card" aria-label="Ball-by-ball commentary">
@@ -41,32 +48,43 @@ export function BallFeed({ balls, commentaryBySeq, loading }) {
       ) : reversed.length === 0 ? (
         <p className="empty-state">Waiting for the first delivery…</p>
       ) : (
-        <ul className="ball-list">
-          {reversed.slice(0, 30).map((ball) => {
-            const badge = getBallBadge(ball);
-            const aiLine = commentaryBySeq[ball.seq];
-            return (
-              <li key={ball.seq} className="ball-item">
-                <div className={`ball-badge ${badge.className}`} aria-label={badge.label}>
-                  {badge.label}
-                </div>
-                <div className="ball-body">
-                  <div className="ball-meta">
-                    <span className="ball-over">
-                      Inn {ball.innings} · {ball.over}.{ball.ball}
-                    </span>
-                    <span className="ball-matchup">
-                      {ball.bowler} to {ball.batsman}
-                    </span>
-                    <span className="ball-seq">#{ball.seq}</span>
+        <>
+          <ul className="ball-list">
+            {visible.map((ball) => {
+              const badge = getBallBadge(ball);
+              const aiLine = commentaryBySeq[ball.seq];
+              return (
+                <li key={ball.seq} className="ball-item">
+                  <div className={`ball-badge ${badge.className}`} aria-label={badge.label}>
+                    {badge.label}
                   </div>
-                  <p className="ball-desc">{describeBall(ball)}</p>
-                  {aiLine && <p className="ball-ai">{aiLine}</p>}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="ball-body">
+                    <div className="ball-meta">
+                      <span className="ball-over">
+                        Inn {ball.innings} · {ball.over}.{ball.ball}
+                      </span>
+                      <span className="ball-matchup">
+                        {ball.bowler} to {ball.batsman}
+                      </span>
+                      <span className="ball-seq">#{ball.seq}</span>
+                    </div>
+                    <p className="ball-desc">{describeBall(ball)}</p>
+                    {aiLine && <p className="ball-ai">{aiLine}</p>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {remaining > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm show-more-btn"
+              onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+            >
+              Show older deliveries ({remaining} more)
+            </button>
+          )}
+        </>
       )}
     </section>
   );

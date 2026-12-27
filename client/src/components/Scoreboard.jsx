@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { matchApi } from '../lib/api.js';
 
 export function Scoreboard({ match, isOfflineCache }) {
-  const [summary, setSummary] = useState(null);
+  const [summaryByInnings, setSummaryByInnings] = useState({});
+  const [summaryInnings, setSummaryInnings] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState('');
 
@@ -15,15 +16,25 @@ export function Scoreboard({ match, isOfflineCache }) {
     );
   }
 
+  const isCompleted = match.status === 'COMPLETED';
+  const hasInnings2 = match.currentInnings === 2 || (match.innings2?.totalBalls ?? 0) > 0;
   const battingTeam = match.currentInnings === 2 ? match.teamB : match.teamA;
   const bowlingTeam = match.currentInnings === 2 ? match.teamA : match.teamB;
+  const selectedInnings = summaryInnings ?? match.currentInnings;
+  const activeSummary = summaryByInnings[selectedInnings] || null;
 
-  const handleLoadSummary = async () => {
+  const handleLoadSummary = async (inningsToLoad) => {
+    setSummaryInnings(inningsToLoad);
+    if (summaryByInnings[inningsToLoad]) {
+      setSummaryError('');
+      return;
+    }
+
     setSummaryLoading(true);
     setSummaryError('');
     try {
-      const res = await matchApi.inningsSummary(match.id, match.currentInnings);
-      setSummary(res.highlights);
+      const res = await matchApi.inningsSummary(match.id, inningsToLoad);
+      setSummaryByInnings((prev) => ({ ...prev, [inningsToLoad]: res.highlights }));
     } catch (err) {
       setSummaryError(err.message || 'Unable to generate innings summary');
     } finally {
@@ -42,11 +53,18 @@ export function Scoreboard({ match, isOfflineCache }) {
             <span className="status-badge status-offline">CACHED OFFLINE</span>
           )}
           <h1 className="match-title">{match.teamA} vs {match.teamB}</h1>
-          <p className="match-subtitle">{match.name} · Innings {match.currentInnings}</p>
+          <p className="match-subtitle">
+            {match.name} · {isCompleted ? 'Match Final' : `Innings ${match.currentInnings}`}
+          </p>
+          {isCompleted && match.result && (
+            <p className="match-result-banner" role="status">{match.result}</p>
+          )}
         </div>
 
         <div className="score-block">
-          <div className="batting-label">{battingTeam} batting</div>
+          <div className="batting-label">
+            {isCompleted ? `${battingTeam} (Final)` : `${battingTeam} batting`}
+          </div>
           <div className="score-main">
             {match.score}
             <span className="score-sep">/</span>
@@ -65,29 +83,54 @@ export function Scoreboard({ match, isOfflineCache }) {
           <span className="innings-pill">
             Inn 1: {match.innings1?.runs ?? 0}/{match.innings1?.wickets ?? 0} ({match.innings1?.overs ?? '0.0'})
           </span>
-          {match.currentInnings === 2 || (match.innings2?.totalBalls ?? 0) > 0 ? (
+          {hasInnings2 ? (
             <span className="innings-pill">
               Inn 2: {match.innings2?.runs ?? 0}/{match.innings2?.wickets ?? 0} ({match.innings2?.overs ?? '0.0'})
             </span>
           ) : null}
-          <span className="innings-pill muted">Bowling: {bowlingTeam}</span>
+          {!isCompleted && (
+            <span className="innings-pill muted">Bowling: {bowlingTeam}</span>
+          )}
         </div>
 
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={handleLoadSummary}
-          disabled={summaryLoading}
-        >
-          {summaryLoading ? 'Summarizing…' : 'AI Innings Summary'}
-        </button>
+        <div className="summary-actions">
+          {hasInnings2 ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => handleLoadSummary(1)}
+                disabled={summaryLoading}
+              >
+                {summaryLoading && selectedInnings === 1 ? 'Summarizing…' : 'AI Summary · Inn 1'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => handleLoadSummary(2)}
+                disabled={summaryLoading}
+              >
+                {summaryLoading && selectedInnings === 2 ? 'Summarizing…' : 'AI Summary · Inn 2'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => handleLoadSummary(1)}
+              disabled={summaryLoading}
+            >
+              {summaryLoading ? 'Summarizing…' : 'AI Innings Summary'}
+            </button>
+          )}
+        </div>
       </div>
 
       {summaryError && <p className="inline-error">{summaryError}</p>}
-      {summary && (
+      {activeSummary && (
         <div className="summary-box">
-          <h3>Innings {match.currentInnings} Highlights</h3>
-          <pre className="summary-text">{summary}</pre>
+          <h3>Innings {selectedInnings} Highlights</h3>
+          <pre className="summary-text">{activeSummary}</pre>
         </div>
       )}
     </section>

@@ -9,6 +9,11 @@ import { AppError } from './utils/AppError.js';
 
 const app = express();
 
+if (env.isProduction) {
+  // Trust the first reverse-proxy hop (Render/Railway/etc.) so rate limiters see real client IPs
+  app.set('trust proxy', 1);
+}
+
 const corsOptions = {
   origin: (origin, callback) => {
     // Allow non-browser clients (curl, health probes, server-to-server) with no Origin header

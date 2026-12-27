@@ -399,10 +399,37 @@ input:focus, button:focus-visible, select:focus-visible {
 .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.84rem; }
 .modal-switch { margin: 0.9rem 0 0; text-align: center; font-size: 0.84rem; color: var(--text-muted); }
 
+.summary-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.match-result-banner {
+  margin: 0.45rem 0 0;
+  display: inline-block;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+.cold-start-note {
+  border-color: rgba(245, 158, 11, 0.35);
+  color: var(--amber);
+  font-size: 0.86rem;
+}
+.show-more-btn { width: 100%; margin-top: 0.7rem; }
+
+@keyframes pulse-live {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.conn-live .conn-dot { animation: pulse-live 1.8s ease-in-out infinite; }
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 /* Skeletons */
 .skeleton {
   background: linear-gradient(90deg, var(--bg-soft) 25%, #1e2e4a 50%, var(--bg-soft) 75%);
   background-size: 200% 100%;
+  animation: shimmer 1.5s linear infinite;
   border-radius: 8px;
 }
 .skeleton-title { height: 28px; width: 60%; margin-bottom: 0.7rem; }

@@ -3,8 +3,32 @@ import { matchApi } from '../lib/api.js';
 
 const BUCKETS = ['0-5', '6-10', '11+'];
 
+const computeNextOpenOver = (match, balls) => {
+  if (!match || match.status === 'COMPLETED') {
+    return null;
+  }
+
+  // Prefer authoritative server-computed value when present
+  if (match.nextOpenOver !== undefined) {
+    return match.nextOpenOver;
+  }
+
+  const maxOvers = match.maxOvers ?? 20;
+  const currentInnings = match.currentInnings ?? 1;
+  const completedOvers = Math.floor((match.legalBalls ?? 0) / 6);
+  let lastBallOver = 0;
+  for (const b of balls || []) {
+    if (b.innings === currentInnings && b.over > lastBallOver) {
+      lastBallOver = b.over;
+    }
+  }
+  const candidate = Math.max(completedOvers, lastBallOver) + 1;
+  return candidate > maxOvers ? null : candidate;
+};
+
 export function PredictionsPanel({
   match,
+  balls,
   user,
   myPredictions,
   lockedNotice,
@@ -12,21 +36,22 @@ export function PredictionsPanel({
   onOpenAuth,
 }) {
   const currentInnings = match?.currentInnings ?? 1;
-  const completedOvers = Math.floor((match?.legalBalls ?? 0) / 6);
-  const nextOpenOver = completedOvers + 1 + ((match?.legalBalls ?? 0) % 6 > 0 ? 1 : 0);
+  const nextOpenOver = computeNextOpenOver(match, balls);
+  const isClosed = !match || match.status === 'COMPLETED' || nextOpenOver === null;
 
   const [bucket, setBucket] = useState('6-10');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const alreadyPredicted = myPredictions.find(
-    (p) => p.innings === currentInnings && p.over === nextOpenOver
-  );
+  const alreadyPredicted =
+    nextOpenOver !== null
+      ? myPredictions.find((p) => p.innings === currentInnings && p.over === nextOpenOver)
+      : null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!match) return;
+    if (!match || nextOpenOver === null) return;
     setError('');
     setSuccess('');
     setSubmitting(true);
@@ -50,7 +75,11 @@ export function PredictionsPanel({
       <div className="card-header">
         <h2>Predict Over Runs</h2>
         <span className="card-meta">
-          Inn {currentInnings} · Over {nextOpenOver}
+          {match?.status === 'COMPLETED'
+            ? 'Closed'
+            : nextOpenOver === null
+              ? `Inn ${currentInnings} · All overs started`
+              : `Inn ${currentInnings} · Over ${nextOpenOver}`}
         </span>
       </div>
 
@@ -64,7 +93,11 @@ export function PredictionsPanel({
         </div>
       )}
 
-      {!user ? (
+      {match?.status === 'COMPLETED' ? (
+        <p className="empty-state">Match completed. Predictions are closed.</p>
+      ) : nextOpenOver === null ? (
+        <p className="empty-state">All overs in Innings {currentInnings} have already started.</p>
+      ) : !user ? (
         <div className="auth-callout">
           <p>Log in or sign up as a Fan to predict runs for the next over.</p>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenAuth('login')}>
@@ -73,8 +106,6 @@ export function PredictionsPanel({
         </div>
       ) : user.role !== 'FAN' ? (
         <p className="empty-state">Admin accounts cannot submit fan predictions.</p>
-      ) : match?.status === 'COMPLETED' ? (
-        <p className="empty-state">Match completed. Predictions are closed.</p>
       ) : alreadyPredicted ? (
         <div className="notice-banner notice-success">
           Your pick for Inn {currentInnings}, Over {nextOpenOver}: <strong>{alreadyPredicted.bucket}</strong>
@@ -102,7 +133,7 @@ export function PredictionsPanel({
           {error && <p className="inline-error" role="alert">{error}</p>}
           {success && <p className="inline-success" role="status">{success}</p>}
 
-          <button type="submit" className="btn btn-primary" disabled={submitting || !match}>
+          <button type="submit" className="btn btn-primary" disabled={submitting || isClosed}>
             {submitting ? 'Submitting…' : `Submit Prediction for Over ${nextOpenOver}`}
           </button>
         </form>

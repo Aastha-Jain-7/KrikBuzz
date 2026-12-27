@@ -2,6 +2,14 @@
 
 A real-time cricket live centre built with **React + Vite**, **Node.js + Express 5**, **Socket.IO**, **PostgreSQL**, **Prisma 7**, and **Gemini AI**.
 
+## Live Demo & Links
+
+- **Live App:** https://krik-buzz-seven.vercel.app/
+- **Backend API:** https://krikbuzz-api-9e3t.onrender.com/api/health
+- **Repository:** https://github.com/Aastha-Jain-7/KrikBuzz
+
+> **Note:** The backend runs on Render's free tier, so the first request after inactivity may take ~30–40 seconds to wake up. Once awake, the app automatically connects and switches to `LIVE STREAM`.
+
 ## Architecture Overview
 
 - **Backend (`server/`)**:
