@@ -276,6 +276,32 @@ export const createMatchStreamManager = ({
     });
   };
 
+  const resetMatchSubscribers = (matchId, scoreboard) => {
+    const matchSubs = subscriptionsByMatch.get(matchId);
+    if (!matchSubs || matchSubs.size === 0) {
+      return;
+    }
+
+    for (const sub of matchSubs) {
+      if (sub.state === 'closed') {
+        continue;
+      }
+      sub.lastSentSeq = 0;
+      sub.buffer.clear();
+      try {
+        sub.socket.emit('match:reset', {
+          matchId,
+          scoreboard: scoreboard ?? null,
+        });
+      } catch (err) {
+        logger.error?.(
+          `[SOCKET] Failed to emit match:reset to socket ${sub.socket.id}:`,
+          err?.message || err
+        );
+      }
+    }
+  };
+
   const getSubscriberCount = (matchId) => subscriptionsByMatch.get(matchId)?.size ?? 0;
 
   return {
@@ -284,6 +310,7 @@ export const createMatchStreamManager = ({
     unsubscribeAll,
     deliverBallEvent,
     publishBall,
+    resetMatchSubscribers,
     getSubscriberCount,
   };
 };

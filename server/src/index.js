@@ -9,6 +9,7 @@ import { processPostCommitBallForPredictions } from './services/prediction.servi
 import {
   ensureDemoAndStartSimulator,
   setBallPublisher,
+  setMatchResetPublisher,
   stopAllSimulators,
 } from './simulator/ballSimulator.js';
 import { attachRawWebSocketServer } from './sockets/rawWsServer.js';
@@ -59,6 +60,7 @@ const shutdown = async (signal, exitCode = 0) => {
 
   try {
     setBallPublisher(null);
+    setMatchResetPublisher(null);
     setPredictionEventEmitter(null);
     setChatEventEmitter(null);
     await stopAllSimulators();
@@ -117,6 +119,19 @@ const startServer = async () => {
   });
   setPredictionEventEmitter(socketServer.emitPredictionSubmitted);
   setChatEventEmitter(socketServer.emitChatMessage);
+  setMatchResetPublisher((resetResult) => {
+    const matchId = resetResult?.match?.id;
+    if (matchId) {
+      const prefix = `${matchId}:`;
+      for (const key of [...lockedOversCache]) {
+        if (key.startsWith(prefix)) lockedOversCache.delete(key);
+      }
+      for (const key of [...commentedBallKeys]) {
+        if (key.startsWith(prefix)) commentedBallKeys.delete(key);
+      }
+      socketServer.emitMatchReset(resetResult);
+    }
+  });
   setBallPublisher((event) => {
     // 1. Immediately schedule ordered ball broadcast (never blocks simulator)
     socketServer.publishBall(event);

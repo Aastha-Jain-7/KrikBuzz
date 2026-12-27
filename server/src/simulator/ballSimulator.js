@@ -5,18 +5,27 @@ import {
   ensureDemoMatch,
   getMatchWithScore,
   recordBall,
+  resetDemoMatch,
 } from '../services/match.service.js';
 import { generateDelivery } from './deliveryGenerator.js';
 
 const activeSimulators = new Map();
 let ballPublisher = null;
+let matchResetPublisher = null;
 
 /**
- * Registers a post-commit publisher callback (used in Phase 5 for Socket.IO broadcasting).
+ * Registers a post-commit publisher callback (used for Socket.IO broadcasting).
  * Keeps the simulator completely decoupled from WebSocket implementation.
  */
 export const setBallPublisher = (publisherFn) => {
   ballPublisher = typeof publisherFn === 'function' ? publisherFn : null;
+};
+
+/**
+ * Registers an optional callback invoked after `demo` auto-cycles to a new live match.
+ */
+export const setMatchResetPublisher = (publisherFn) => {
+  matchResetPublisher = typeof publisherFn === 'function' ? publisherFn : null;
 };
 
 const getOrCreateState = (matchId) => {
@@ -24,7 +33,10 @@ const getOrCreateState = (matchId) => {
     activeSimulators.set(matchId, {
       matchId,
       timer: null,
+      resetTimer: null,
       intervalMs: env.simulatorIntervalMs,
+      autoCycleDemo: false,
+      resetDelayMs: env.demoResetDelayMs,
       inFlight: false,
       activePromise: null,
       lastSeq: 0,
@@ -58,6 +70,62 @@ export const getSimulatorStatus = (matchId = DEMO_MATCH_ID) => {
   };
 };
 
+const clearResetTimer = (matchId) => {
+  const state = activeSimulators.get(matchId);
+  if (state?.resetTimer) {
+    clearTimeout(state.resetTimer);
+    state.resetTimer = null;
+  }
+};
+
+const stopSimulatorLoopOnly = (matchId) => {
+  const state = activeSimulators.get(matchId);
+  if (state?.timer) {
+    clearInterval(state.timer);
+    state.timer = null;
+  }
+};
+
+const scheduleDemoAutoCycle = (matchId, { maxOvers }) => {
+  const state = getOrCreateState(matchId);
+  if (matchId !== DEMO_MATCH_ID || !state.autoCycleDemo || state.resetTimer) {
+    return;
+  }
+
+  const delayMs = state.resetDelayMs;
+  console.log(
+    `[SIMULATOR] Demo match "${matchId}" completed. Rotating to next live match in ${delayMs}ms...`
+  );
+
+  state.resetTimer = setTimeout(async () => {
+    state.resetTimer = null;
+    try {
+      const resetResult = await resetDemoMatch({ maxOvers });
+      state.lastSeq = 0;
+      state.lastBallAt = null;
+      if (matchResetPublisher) {
+        await Promise.resolve(matchResetPublisher(resetResult)).catch((err) => {
+          console.error('[SIMULATOR] matchResetPublisher error:', err?.message || err);
+        });
+      }
+      console.log(
+        `[SIMULATOR] Demo match "${matchId}" rotated to ${resetResult.match.teamA} vs ${resetResult.match.teamB}.`
+      );
+      await startSimulator(matchId, {
+        intervalMs: state.intervalMs,
+        rng: state.rng,
+        maxOvers,
+        autoCycleDemo: state.autoCycleDemo,
+        resetDelayMs: state.resetDelayMs,
+      });
+    } catch (err) {
+      console.error(`[SIMULATOR] Failed to auto-cycle demo match "${matchId}":`, err?.message || err);
+    }
+  }, delayMs);
+
+  state.resetTimer.unref?.();
+};
+
 /**
  * Generates and persists exactly one ball for `matchId` (prevents overlapping executions).
  */
@@ -78,6 +146,7 @@ export const stepSimulator = async (
 
     if (scoreboard.status === MatchStatus.COMPLETED) {
       stopSimulatorLoopOnly(matchId);
+      scheduleDemoAutoCycle(matchId, { maxOvers });
       return { skipped: true, reason: 'MATCH_COMPLETED', status: getSimulatorStatus(matchId) };
     }
 
@@ -92,6 +161,7 @@ export const stepSimulator = async (
 
     if (result.match.status === MatchStatus.COMPLETED) {
       stopSimulatorLoopOnly(matchId);
+      scheduleDemoAutoCycle(matchId, { maxOvers });
     }
 
     return {
@@ -112,21 +182,19 @@ export const stepSimulator = async (
   }
 };
 
-const stopSimulatorLoopOnly = (matchId) => {
-  const state = activeSimulators.get(matchId);
-  if (state?.timer) {
-    clearInterval(state.timer);
-    state.timer = null;
-  }
-};
-
 /**
  * Starts a single non-overlapping simulation interval for `matchId`.
  * Calling this repeatedly for the same match is a safe no-op.
  */
 export const startSimulator = async (
   matchId,
-  { intervalMs = env.simulatorIntervalMs, rng = Math.random, maxOvers = env.matchMaxOvers } = {}
+  {
+    intervalMs = env.simulatorIntervalMs,
+    rng = Math.random,
+    maxOvers = env.matchMaxOvers,
+    autoCycleDemo = false,
+    resetDelayMs = env.demoResetDelayMs,
+  } = {}
 ) => {
   const existing = activeSimulators.get(matchId);
   if (existing?.timer) {
@@ -138,6 +206,10 @@ export const startSimulator = async (
   }
 
   const scoreboard = await getMatchWithScore(matchId, { maxOvers });
+  const state = getOrCreateState(matchId);
+  state.autoCycleDemo = Boolean(autoCycleDemo && matchId === DEMO_MATCH_ID);
+  state.resetDelayMs = resetDelayMs;
+
   if (scoreboard.status === MatchStatus.COMPLETED) {
     return {
       started: false,
@@ -147,7 +219,7 @@ export const startSimulator = async (
     };
   }
 
-  const state = getOrCreateState(matchId);
+  clearResetTimer(matchId);
   state.intervalMs = intervalMs;
   state.rng = rng;
   state.lastSeq = scoreboard.lastSeq;
@@ -188,6 +260,7 @@ export const stopSimulator = async (matchId) => {
 
   const wasRunning = Boolean(state.timer);
   stopSimulatorLoopOnly(matchId);
+  clearResetTimer(matchId);
 
   if (state.activePromise) {
     await state.activePromise.catch(() => {});
@@ -209,8 +282,26 @@ export const stopAllSimulators = async () => {
 export const ensureDemoAndStartSimulator = async ({
   intervalMs = env.simulatorIntervalMs,
   maxOvers = env.matchMaxOvers,
+  autoCycleDemo = env.demoAutoCycle,
+  resetDelayMs = env.demoResetDelayMs,
 } = {}) => {
-  const demoMatch = await ensureDemoMatch();
-  const result = await startSimulator(demoMatch.id, { intervalMs, maxOvers });
+  let demoMatch = await ensureDemoMatch();
+
+  // In continuous live-demo mode, if the previous demo match already finished while stopped,
+  // rotate immediately to a fresh LIVE match so visitors always see live action.
+  if (autoCycleDemo && demoMatch.status === MatchStatus.COMPLETED) {
+    const resetResult = await resetDemoMatch({ maxOvers });
+    demoMatch = resetResult.match;
+    if (matchResetPublisher) {
+      await Promise.resolve(matchResetPublisher(resetResult)).catch(() => {});
+    }
+  }
+
+  const result = await startSimulator(demoMatch.id, {
+    intervalMs,
+    maxOvers,
+    autoCycleDemo,
+    resetDelayMs,
+  });
   return { match: demoMatch, simulator: result };
 };

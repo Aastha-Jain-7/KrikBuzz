@@ -11,14 +11,26 @@ import {
 
 export const DEMO_MATCH_ID = 'demo';
 
+const DEMO_FIXTURES = Object.freeze([
+  Object.freeze({ name: 'India vs Australia — Live Demo', teamA: 'India', teamB: 'Australia' }),
+  Object.freeze({ name: 'England vs India — Live Demo', teamA: 'England', teamB: 'India' }),
+  Object.freeze({ name: 'Australia vs South Africa — Live Demo', teamA: 'Australia', teamB: 'South Africa' }),
+  Object.freeze({ name: 'India vs New Zealand — Live Demo', teamA: 'India', teamB: 'New Zealand' }),
+]);
+
 const DEFAULT_DEMO_MATCH = Object.freeze({
   id: DEMO_MATCH_ID,
-  name: 'India vs Australia — Live Demo',
-  teamA: 'India',
-  teamB: 'Australia',
+  ...DEMO_FIXTURES[0],
   status: MatchStatus.LIVE,
   currentInnings: 1,
 });
+
+const getNextDemoFixture = (currentMatch) => {
+  const idx = DEMO_FIXTURES.findIndex(
+    (f) => f.teamA === currentMatch?.teamA && f.teamB === currentMatch?.teamB
+  );
+  return DEMO_FIXTURES[(idx + 1) % DEMO_FIXTURES.length];
+};
 
 const BALL_SELECT = Object.freeze({
   id: true,
@@ -60,6 +72,55 @@ export const ensureDemoMatch = async () => {
     }
     throw err;
   }
+};
+
+/**
+ * Resets ONLY the `demo` match back to LIVE Innings 1 with the next fixture in rotation.
+ * Deletes old demo balls/predictions/chat inside one transaction so free-tier storage
+ * stays bounded while keeping `id="demo"` live indefinitely.
+ */
+export const resetDemoMatch = async ({ maxOvers = DEFAULT_MAX_OVERS } = {}) => {
+  return prisma.$transaction(async (tx) => {
+    const lockedRows = await tx.$queryRaw`
+      SELECT id, team_a AS "teamA", team_b AS "teamB"
+      FROM matches
+      WHERE id = ${DEMO_MATCH_ID}
+      FOR UPDATE
+    `;
+
+    const existing = lockedRows[0];
+    const nextFixture = getNextDemoFixture(existing);
+
+    let updatedMatch;
+    if (!existing) {
+      updatedMatch = await tx.match.create({
+        data: {
+          id: DEMO_MATCH_ID,
+          ...nextFixture,
+          status: MatchStatus.LIVE,
+          currentInnings: 1,
+        },
+      });
+    } else {
+      await tx.ball.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
+      await tx.prediction.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
+      await tx.chatMessage.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
+
+      updatedMatch = await tx.match.update({
+        where: { id: DEMO_MATCH_ID },
+        data: {
+          ...nextFixture,
+          status: MatchStatus.LIVE,
+          currentInnings: 1,
+        },
+      });
+    }
+
+    return {
+      match: updatedMatch,
+      scoreboard: calculateMatchScoreboard(updatedMatch, [], { maxOvers }),
+    };
+  });
 };
 
 export const listMatchesWithScores = async ({ maxOvers = DEFAULT_MAX_OVERS } = {}) => {

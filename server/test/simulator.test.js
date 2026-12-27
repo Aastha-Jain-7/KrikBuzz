@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { connectDatabase, disconnectDatabase, prisma } from '../src/config/prisma.js';
 import { ExtrasType, MatchStatus, WicketType } from '../src/generated/prisma/enums.ts';
-import { DEMO_MATCH_ID, ensureDemoMatch, recordBall } from '../src/services/match.service.js';
+import {
+  DEMO_MATCH_ID,
+  ensureDemoMatch,
+  recordBall,
+  resetDemoMatch,
+} from '../src/services/match.service.js';
 import {
   getSimulatorStatus,
   setBallPublisher,
+  setMatchResetPublisher,
   startSimulator,
   stepSimulator,
   stopAllSimulators,
@@ -165,5 +171,67 @@ describe('Ball Simulator & Persistence Integration', () => {
     }
     const afterChase = await prisma.match.findUnique({ where: { id: TEST_INNINGS_ID } });
     assert.equal(afterChase.status, MatchStatus.COMPLETED);
+  });
+
+  it('auto-cycles demo match cleanly via resetDemoMatch and rotates fixtures', async () => {
+    // Snapshot existing local demo match so test leaves local DB intact
+    const prevDemo = await prisma.match.findUnique({ where: { id: DEMO_MATCH_ID } });
+    const prevBalls = prevDemo
+      ? await prisma.ball.findMany({ where: { matchId: DEMO_MATCH_ID }, orderBy: { seq: 'asc' } })
+      : [];
+
+    try {
+      const resetEvents = [];
+      setMatchResetPublisher((payload) => resetEvents.push(payload));
+
+      const beforeReset = await ensureDemoMatch();
+      const firstReset = await resetDemoMatch({ maxOvers: 1 });
+      assert.equal(firstReset.match.id, DEMO_MATCH_ID);
+      assert.equal(firstReset.match.status, MatchStatus.LIVE);
+      assert.equal(firstReset.match.currentInnings, 1);
+      assert.equal(firstReset.scoreboard.lastSeq, 0);
+      assert.notEqual(firstReset.match.name, beforeReset.name);
+
+      const secondReset = await resetDemoMatch({ maxOvers: 1 });
+      assert.notEqual(secondReset.match.name, firstReset.match.name);
+      assert.equal(secondReset.scoreboard.score, 0);
+
+      // Verify clean restart on a completed demo with autoCycleDemo=true
+      await prisma.match.update({
+        where: { id: DEMO_MATCH_ID },
+        data: { status: MatchStatus.COMPLETED, currentInnings: 2 },
+      });
+      await startSimulator(DEMO_MATCH_ID, {
+        intervalMs: 60000,
+        maxOvers: 1,
+        autoCycleDemo: true,
+        resetDelayMs: 1000,
+      });
+      // Immediately stepping triggers demo auto-cycle without throwing
+      const stepRes = await stepSimulator(DEMO_MATCH_ID, { maxOvers: 1 });
+      assert.equal(stepRes.skipped, true);
+      assert.equal(stepRes.reason, 'MATCH_COMPLETED');
+      await stopSimulator(DEMO_MATCH_ID);
+      setMatchResetPublisher(null);
+    } finally {
+      setMatchResetPublisher(null);
+      await stopSimulator(DEMO_MATCH_ID);
+      if (prevDemo) {
+        await prisma.ball.deleteMany({ where: { matchId: DEMO_MATCH_ID } });
+        await prisma.match.update({
+          where: { id: DEMO_MATCH_ID },
+          data: {
+            name: prevDemo.name,
+            teamA: prevDemo.teamA,
+            teamB: prevDemo.teamB,
+            status: prevDemo.status,
+            currentInnings: prevDemo.currentInnings,
+          },
+        });
+        if (prevBalls.length > 0) {
+          await prisma.ball.createMany({ data: prevBalls });
+        }
+      }
+    }
   });
 });

@@ -36,3 +36,7 @@ services:
         value: "3000"
       - key: MATCH_MAX_OVERS
         value: "20"
+      - key: DEMO_AUTO_CYCLE
+        value: "true"
+      - key: DEMO_RESET_DELAY_MS
+        value: "25000"

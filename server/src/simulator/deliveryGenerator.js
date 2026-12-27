@@ -1,35 +1,44 @@
 import { ExtrasType, WicketType } from '../generated/prisma/enums.ts';
 
-const TEAM_A_BATTERS = [
-  'R. Sharma',
-  'V. Kohli',
-  'S. Gill',
-  'S. Yadav',
-  'H. Pandya',
-  'R. Jadeja',
-  'R. Pant',
-  'A. Patel',
-  'J. Bumrah',
-  'M. Siraj',
-  'K. Yadav',
-];
+const SQUADS = {
+  India: {
+    batters: [
+      'R. Sharma', 'V. Kohli', 'S. Gill', 'S. Yadav', 'H. Pandya',
+      'R. Jadeja', 'R. Pant', 'A. Patel', 'J. Bumrah', 'M. Siraj', 'K. Yadav',
+    ],
+    bowlers: ['J. Bumrah', 'M. Siraj', 'H. Pandya', 'K. Yadav', 'A. Patel'],
+  },
+  Australia: {
+    batters: [
+      'T. Head', 'M. Marsh', 'S. Smith', 'G. Maxwell', 'M. Stoinis',
+      'J. Inglis', 'P. Cummins', 'M. Starc', 'A. Zampa', 'J. Hazlewood', 'N. Ellis',
+    ],
+    bowlers: ['M. Starc', 'P. Cummins', 'J. Hazlewood', 'A. Zampa', 'M. Stoinis'],
+  },
+  England: {
+    batters: [
+      'J. Buttler', 'P. Salt', 'H. Brook', 'L. Livingstone', 'J. Bairstow',
+      'S. Curran', 'M. Ali', 'C. Woakes', 'A. Rashid', 'M. Wood', 'J. Archer',
+    ],
+    bowlers: ['J. Archer', 'M. Wood', 'S. Curran', 'A. Rashid', 'C. Woakes'],
+  },
+  'South Africa': {
+    batters: [
+      'Q. de Kock', 'A. Markram', 'H. Klaasen', 'D. Miller', 'T. Stubbs',
+      'M. Jansen', 'K. Maharaj', 'K. Rabada', 'A. Nortje', 'T. Shamsi', 'L. Ngidi',
+    ],
+    bowlers: ['K. Rabada', 'A. Nortje', 'M. Jansen', 'K. Maharaj', 'T. Shamsi'],
+  },
+  'New Zealand': {
+    batters: [
+      'D. Conway', 'F. Allen', 'K. Williamson', 'D. Mitchell', 'G. Phillips',
+      'M. Chapman', 'M. Santner', 'T. Boult', 'T. Southee', 'L. Ferguson', 'I. Sodhi',
+    ],
+    bowlers: ['T. Boult', 'L. Ferguson', 'T. Southee', 'M. Santner', 'I. Sodhi'],
+  },
+};
 
-const TEAM_B_BATTERS = [
-  'T. Head',
-  'M. Marsh',
-  'S. Smith',
-  'G. Maxwell',
-  'M. Stoinis',
-  'J. Inglis',
-  'P. Cummins',
-  'M. Starc',
-  'A. Zampa',
-  'J. Hazlewood',
-  'N. Ellis',
-];
-
-const TEAM_A_BOWLERS = ['J. Bumrah', 'M. Siraj', 'H. Pandya', 'K. Yadav', 'A. Patel'];
-const TEAM_B_BOWLERS = ['M. Starc', 'P. Cummins', 'J. Hazlewood', 'A. Zampa', 'M. Stoinis'];
+const getSquad = (teamName, fallbackKey) => SQUADS[teamName] || SQUADS[fallbackKey];
 
 const WICKET_OUTCOMES = [
   WicketType.CAUGHT,
@@ -78,8 +87,10 @@ export const generateDelivery = (scoreboard, { rng = Math.random } = {}) => {
   const innings = scoreboard.currentInnings === 2 ? 2 : 1;
   const active = innings === 2 ? scoreboard.innings2 : scoreboard.innings1;
 
-  const batters = innings === 1 ? TEAM_A_BATTERS : TEAM_B_BATTERS;
-  const bowlers = innings === 1 ? TEAM_B_BOWLERS : TEAM_A_BOWLERS;
+  const squadA = getSquad(scoreboard.teamA, 'India');
+  const squadB = getSquad(scoreboard.teamB, 'Australia');
+  const batters = innings === 1 ? squadA.batters : squadB.batters;
+  const bowlers = innings === 1 ? squadB.bowlers : squadA.bowlers;
 
   const wicketsLost = Math.min(active.wickets, batters.length - 2);
   const strikeIndex = active.legalBalls % 2 === 0 ? wicketsLost : wicketsLost + 1;

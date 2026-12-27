@@ -85,6 +85,13 @@ export const env = Object.freeze({
     min: 1,
     max: 50,
   }),
+  demoAutoCycle: parseBoolean(process.env.DEMO_AUTO_CYCLE, nodeEnv === 'production'),
+  demoResetDelayMs: parsePositiveInt(
+    'DEMO_RESET_DELAY_MS',
+    process.env.DEMO_RESET_DELAY_MS,
+    25000,
+    { min: 1000, max: 300000 }
+  ),
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() || '',
   geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.0-flash',
   aiTimeoutMs: parsePositiveInt('AI_TIMEOUT_MS', process.env.AI_TIMEOUT_MS, 8000, {

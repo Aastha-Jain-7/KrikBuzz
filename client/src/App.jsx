@@ -225,10 +225,35 @@ export default function App() {
     socket.on('match:sync', (payload) => {
       if (payload.matchId !== activeMatchId) return;
       if (payload.scoreboard) {
+        // If match rotated/reset while disconnected, clear stale local feed cleanly
+        if (typeof payload.scoreboard.lastSeq === 'number' && payload.scoreboard.lastSeq < lastSeqRef.current) {
+          lastSeqRef.current = payload.scoreboard.lastSeq;
+          setBalls([]);
+          setCommentaryBySeq({});
+          setLockedNotice('');
+        }
         setScoreboard(payload.scoreboard);
         writeCachedScoreboard(payload.scoreboard);
       }
       setLoadingBalls(false);
+    });
+
+    socket.on('match:reset', (payload) => {
+      if (payload.matchId !== activeMatchId) return;
+      lastSeqRef.current = 0;
+      setBalls([]);
+      setCommentaryBySeq({});
+      setLeaderboard([]);
+      setChatMessages([]);
+      setMyPredictions([]);
+      setLockedNotice('New live demo match started!');
+      if (payload.scoreboard) {
+        setScoreboard(payload.scoreboard);
+        setMatches((prev) =>
+          prev.map((m) => (m.id === payload.matchId ? payload.scoreboard : m))
+        );
+        writeCachedScoreboard(payload.scoreboard);
+      }
     });
 
     socket.on('ball:new', (payload) => {

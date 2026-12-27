@@ -127,6 +127,14 @@ export const attachSocketServer = (
   const emitBallCommentary = (payload) =>
     emitToMatchRoom(payload?.matchId, 'ball:commentary', payload);
 
+  const emitMatchReset = (payload) => {
+    const matchId = payload?.match?.id || payload?.matchId;
+    if (!matchId) {
+      return;
+    }
+    streamManager.resetMatchSubscribers(matchId, payload.scoreboard ?? null);
+  };
+
   const close = () =>
     new Promise((resolve, reject) => {
       io.close((err) => {
@@ -149,6 +157,7 @@ export const attachSocketServer = (
     emitLeaderboardUpdated,
     emitChatMessage,
     emitBallCommentary,
+    emitMatchReset,
     getSubscriberCount: streamManager.getSubscriberCount,
     close,
   };

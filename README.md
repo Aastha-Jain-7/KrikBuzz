@@ -65,7 +65,7 @@ npm run dev            # http://localhost:5173
 ## Socket.IO Events (Room: `match:<matchId>`)
 
 - Client → Server: `match:join` (`{ matchId, since }`), `match:leave` (`{ matchId }`). (Also supports auto-join via `handshake.auth` or `handshake.query`.)
-- Server → Client: `match:sync`, `ball:new`, `ball:commentary`, `prediction:submitted`, `predictions:locked`, `predictions:finalized`, `leaderboard:updated`, `chat:message`, `match:error`.
+- Server → Client: `match:sync`, `match:reset`, `ball:new`, `ball:commentary`, `prediction:submitted`, `predictions:locked`, `predictions:finalized`, `leaderboard:updated`, `chat:message`, `match:error`.
 
 ## Testing & Verification
 
